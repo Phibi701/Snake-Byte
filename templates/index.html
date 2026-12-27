@@ -1,0 +1,449 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake Byte</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #101522;
+    color: #f3f5fa;
+    font-family: Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 25px;
+}
+
+.container {
+    width: 100%;
+    max-width: 850px;
+    text-align: center;
+}
+
+h1 {
+    font-size: 42px;
+    margin: 0 0 8px;
+    color: #63e6a5;
+    letter-spacing: 2px;
+}
+
+.subtitle {
+    color: #9ba8bc;
+    margin-bottom: 25px;
+}
+
+.stats {
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    margin-bottom: 20px;
+}
+
+.stat {
+    background: #1c2638;
+    border: 1px solid #34445d;
+    border-radius: 12px;
+    padding: 12px 25px;
+    min-width: 125px;
+}
+
+.stat small {
+    display: block;
+    color: #9ba8bc;
+    margin-bottom: 5px;
+}
+
+.stat strong {
+    font-size: 24px;
+    color: #63e6a5;
+}
+
+.game-box {
+    position: relative;
+    background: #172131;
+    border: 2px solid #34445d;
+    border-radius: 15px;
+    padding: 12px;
+    display: inline-block;
+    max-width: 100%;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    max-width: 600px;
+    background: #0d1420;
+    border-radius: 8px;
+}
+
+.overlay {
+    position: absolute;
+    inset: 12px;
+    background: rgba(5, 10, 20, 0.88);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    border-radius: 8px;
+}
+
+.overlay h2 {
+    font-size: 30px;
+    color: #63e6a5;
+}
+
+button {
+    background: #63e6a5;
+    color: #102018;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 25px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    margin: 8px;
+}
+
+button:hover { background: #45c98b; }
+
+.controls {
+    color: #aab6c9;
+    margin: 18px 0;
+    font-size: 14px;
+}
+
+.leaderboard {
+    margin: 25px auto 0;
+    max-width: 400px;
+    background: #1c2638;
+    border: 1px solid #34445d;
+    border-radius: 12px;
+    padding: 18px;
+}
+
+.leaderboard h3 {
+    color: #63e6a5;
+    margin-top: 0;
+}
+
+.leaderboard ol {
+    text-align: left;
+    line-height: 1.9;
+    padding-left: 30px;
+}
+
+.status {
+    color: #9ba8bc;
+    font-size: 12px;
+    margin-top: 15px;
+}
+
+@media(max-width: 600px) {
+    h1 { font-size: 32px; }
+    .stats { gap: 8px; }
+    .stat { min-width: 0; padding: 10px 15px; }
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+    <h1>SNAKE BYTE</h1>
+    <p class="subtitle">A Classic Snake Game Powered by Data Structures</p>
+
+    <div class="stats">
+        <div class="stat">
+            <small>SCORE</small>
+            <strong id="score">0</strong>
+        </div>
+        <div class="stat">
+            <small>BEST SCORE</small>
+            <strong id="best">0</strong>
+        </div>
+    </div>
+
+    <div class="game-box">
+        <canvas id="game" width="600" height="400"></canvas>
+
+        <div class="overlay" id="overlay">
+            <h2 id="message">Ready to Play?</h2>
+            <p id="messageText">Use arrow keys or WASD to move.</p>
+            <button id="startButton" onclick="startGame()">START GAME</button>
+        </div>
+    </div>
+
+    <div class="controls">
+        Controls: Arrow Keys / WASD &nbsp; | &nbsp; Eat food to grow!
+    </div>
+
+    <button onclick="startGame()">RESTART GAME</button>
+
+    <div class="leaderboard">
+        <h3>🏆 LEADERBOARD</h3>
+        <ol id="leaderboard">
+            <li>Loading scores...</li>
+        </ol>
+    </div>
+
+    <p class="status" id="status">Connecting to Snake Byte...</p>
+
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const CELL = 20;
+const COLS = canvas.width / CELL;
+const ROWS = canvas.height / CELL;
+
+let snake = [];
+let food = {};
+let direction = {x: 1, y: 0};
+let nextDirection = {x: 1, y: 0};
+let score = 0;
+let timer = null;
+let running = false;
+let gameOver = false;
+
+function randomFood() {
+    let position;
+
+    do {
+        position = {
+            x: Math.floor(Math.random() * COLS),
+            y: Math.floor(Math.random() * ROWS)
+        };
+    } while (snake.some(s => s.x === position.x && s.y === position.y));
+
+    return position;
+}
+
+function draw() {
+    ctx.fillStyle = "#0d1420";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = "#172131";
+    ctx.lineWidth = 1;
+
+    for (let x = 0; x <= canvas.width; x += CELL) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+    }
+
+    for (let y = 0; y <= canvas.height; y += CELL) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+    }
+
+    ctx.fillStyle = "#ff5d73";
+    ctx.beginPath();
+    ctx.arc(
+        food.x * CELL + CELL / 2,
+        food.y * CELL + CELL / 2,
+        CELL / 2 - 3, 0, Math.PI * 2
+    );
+    ctx.fill();
+
+    snake.forEach((part, index) => {
+        ctx.fillStyle = index === 0 ? "#63e6a5" : "#35b982";
+        ctx.fillRect(
+            part.x * CELL + 1,
+            part.y * CELL + 1,
+            CELL - 2,
+            CELL - 2
+        );
+    });
+}
+
+function updateScore() {
+    document.getElementById("score").textContent = score;
+}
+
+function startGame() {
+    clearInterval(timer);
+
+    snake = [
+        {x: 8, y: 10},
+        {x: 7, y: 10},
+        {x: 6, y: 10}
+    ];
+
+    direction = {x: 1, y: 0};
+    nextDirection = {x: 1, y: 0};
+    score = 0;
+    running = true;
+    gameOver = false;
+
+    food = randomFood();
+
+    updateScore();
+
+    document.getElementById("overlay").style.display = "none";
+    document.getElementById("status").textContent = "Game running";
+
+    draw();
+
+    timer = setInterval(moveSnake, 130);
+}
+
+document.addEventListener("keydown", function(e) {
+    const keys = {
+        ArrowUp: {x: 0, y: -1},
+        ArrowDown: {x: 0, y: 1},
+        ArrowLeft: {x: -1, y: 0},
+        ArrowRight: {x: 1, y: 0},
+        w: {x: 0, y: -1},
+        s: {x: 0, y: 1},
+        a: {x: -1, y: 0},
+        d: {x: 1, y: 0}
+    };
+
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const move = keys[key];
+
+    if (!move) return;
+
+    e.preventDefault();
+
+    if (move.x === -direction.x && move.y === -direction.y) return;
+
+    nextDirection = move;
+});
+
+async function moveSnake() {
+    if (!running) return;
+
+    direction = nextDirection;
+
+    const head = {
+        x: snake[0].x + direction.x,
+        y: snake[0].y + direction.y
+    };
+
+    if (head.x < 0 || head.x >= COLS ||
+        head.y < 0 || head.y >= ROWS) {
+        endGame();
+        return;
+    }
+
+    const eating = head.x === food.x && head.y === food.y;
+
+    const newSnake = [head, ...snake];
+
+    if (!eating) newSnake.pop();
+
+    try {
+        const response = await fetch("/api/check", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({segments: newSnake})
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || data.error) {
+            throw new Error("Backend error");
+        }
+
+        if (data.collision) {
+            endGame();
+            return;
+        }
+
+    } catch (error) {
+        clearInterval(timer);
+        running = false;
+        document.getElementById("status").textContent =
+            "Backend connection failed. Please reload the game.";
+        return;
+    }
+
+    snake = newSnake;
+
+    if (eating) {
+        score += 10;
+        updateScore();
+        food = randomFood();
+    }
+
+    draw();
+}
+
+async function endGame() {
+    clearInterval(timer);
+    running = false;
+    gameOver = true;
+
+    document.getElementById("message").textContent = "GAME OVER!";
+    document.getElementById("messageText").textContent =
+        "Your score: " + score;
+
+    document.getElementById("startButton").textContent = "PLAY AGAIN";
+    document.getElementById("overlay").style.display = "flex";
+
+    try {
+        await fetch("/api/addscore", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({score: score})
+        });
+
+        await loadScores();
+
+        document.getElementById("status").textContent =
+            "Score saved successfully.";
+
+    } catch (error) {
+        document.getElementById("status").textContent =
+            "Game ended, but score could not be saved.";
+    }
+}
+
+async function loadScores() {
+    try {
+        const response = await fetch("/api/scores");
+        const data = await response.json();
+
+        if (!response.ok || data.error) throw new Error();
+
+        const list = document.getElementById("leaderboard");
+        list.innerHTML = "";
+
+        if (data.scores.length === 0) {
+            list.innerHTML = "<li>No scores yet. Play a game!</li>";
+        } else {
+            data.scores.slice(0, 10).forEach(value => {
+                const item = document.createElement("li");
+                item.textContent = value + " points";
+                list.appendChild(item);
+            });
+        }
+
+        document.getElementById("best").textContent =
+            data.scores.length ? data.scores[0] : 0;
+
+    } catch (error) {
+        document.getElementById("leaderboard").innerHTML =
+            "<li>Leaderboard unavailable</li>";
+    }
+}
+
+draw();
+loadScores();
+</script>
+
+</body>
+</html>
