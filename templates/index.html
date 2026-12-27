@@ -181,7 +181,7 @@ button:hover { background: #45c98b; }
     </div>
 
     <div class="controls">
-        Controls: Arrow Keys / WASD &nbsp; | &nbsp; Eat food to grow!
+        Controls: Arrow Keys / WASD | Eat food to grow!
     </div>
 
     <button onclick="startGame()">RESTART GAME</button>
@@ -194,7 +194,6 @@ button:hover { background: #45c98b; }
     </div>
 
     <p class="status" id="status">Connecting to Snake Byte...</p>
-
 </div>
 
 <script>
@@ -207,12 +206,14 @@ const ROWS = canvas.height / CELL;
 
 let snake = [];
 let food = {};
+
 let direction = {x: 1, y: 0};
 let nextDirection = {x: 1, y: 0};
+
 let score = 0;
 let timer = null;
 let running = false;
-let gameOver = false;
+let checkingCollision = false;
 
 function randomFood() {
     let position;
@@ -222,7 +223,9 @@ function randomFood() {
             x: Math.floor(Math.random() * COLS),
             y: Math.floor(Math.random() * ROWS)
         };
-    } while (snake.some(s => s.x === position.x && s.y === position.y));
+    } while (
+        snake.some(s => s.x === position.x && s.y === position.y)
+    );
 
     return position;
 }
@@ -232,7 +235,6 @@ function draw() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     ctx.strokeStyle = "#172131";
-    ctx.lineWidth = 1;
 
     for (let x = 0; x <= canvas.width; x += CELL) {
         ctx.beginPath();
@@ -253,12 +255,15 @@ function draw() {
     ctx.arc(
         food.x * CELL + CELL / 2,
         food.y * CELL + CELL / 2,
-        CELL / 2 - 3, 0, Math.PI * 2
+        CELL / 2 - 3,
+        0,
+        Math.PI * 2
     );
     ctx.fill();
 
     snake.forEach((part, index) => {
         ctx.fillStyle = index === 0 ? "#63e6a5" : "#35b982";
+
         ctx.fillRect(
             part.x * CELL + 1,
             part.y * CELL + 1,
@@ -283,9 +288,10 @@ function startGame() {
 
     direction = {x: 1, y: 0};
     nextDirection = {x: 1, y: 0};
+
     score = 0;
     running = true;
-    gameOver = false;
+    checkingCollision = false;
 
     food = randomFood();
 
@@ -296,10 +302,11 @@ function startGame() {
 
     draw();
 
-    timer = setInterval(moveSnake, 130);
+    timer = setInterval(moveSnake, 120);
 }
 
 document.addEventListener("keydown", function(e) {
+
     const keys = {
         ArrowUp: {x: 0, y: -1},
         ArrowDown: {x: 0, y: 1},
@@ -311,20 +318,26 @@ document.addEventListener("keydown", function(e) {
         d: {x: 1, y: 0}
     };
 
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const key = e.key.length === 1
+        ? e.key.toLowerCase()
+        : e.key;
+
     const move = keys[key];
 
-    if (!move) return;
+    if (!move || !running) return;
 
     e.preventDefault();
 
-    if (move.x === -direction.x && move.y === -direction.y) return;
+    if (
+        move.x === -direction.x &&
+        move.y === -direction.y
+    ) return;
 
     nextDirection = move;
 });
 
-async function moveSnake() {
-    if (!running) return;
+function moveSnake() {
+    if (!running || checkingCollision) return;
 
     direction = nextDirection;
 
@@ -333,44 +346,37 @@ async function moveSnake() {
         y: snake[0].y + direction.y
     };
 
-    if (head.x < 0 || head.x >= COLS ||
-        head.y < 0 || head.y >= ROWS) {
+    // Wall collision
+    if (
+        head.x < 0 || head.x >= COLS ||
+        head.y < 0 || head.y >= ROWS
+    ) {
         endGame();
         return;
     }
 
-    const eating = head.x === food.x && head.y === food.y;
+    const eating =
+        head.x === food.x && head.y === food.y;
 
     const newSnake = [head, ...snake];
 
-    if (!eating) newSnake.pop();
+    if (!eating) {
+        newSnake.pop();
+    }
 
-    try {
-        const response = await fetch("/api/check", {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({segments: newSnake})
-        });
+    // Check self-collision locally first.
+    const body = eating ? snake : snake.slice(0, -1);
 
-        const data = await response.json();
+    const selfCollision = body.some(
+        part => part.x === head.x && part.y === head.y
+    );
 
-        if (!response.ok || data.error) {
-            throw new Error("Backend error");
-        }
-
-        if (data.collision) {
-            endGame();
-            return;
-        }
-
-    } catch (error) {
-        clearInterval(timer);
-        running = false;
-        document.getElementById("status").textContent =
-            "Backend connection failed. Please reload the game.";
+    if (selfCollision) {
+        verifyCollisionWithCpp(newSnake);
         return;
     }
 
+    // Normal movement does not wait for the internet.
     snake = newSnake;
 
     if (eating) {
@@ -382,17 +388,65 @@ async function moveSnake() {
     draw();
 }
 
+async function verifyCollisionWithCpp(candidateSnake) {
+    checkingCollision = true;
+    clearInterval(timer);
+
+    document.getElementById("status").textContent =
+        "Checking collision with C++ linked list...";
+
+    try {
+        const response = await fetch("/api/check", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                segments: candidateSnake
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok || data.error) {
+            throw new Error("C++ collision check failed");
+        }
+
+        if (data.collision) {
+            endGame();
+        } else {
+            snake = candidateSnake;
+            checkingCollision = false;
+            timer = setInterval(moveSnake, 120);
+            draw();
+            document.getElementById("status").textContent =
+                "Game running";
+        }
+
+    } catch (error) {
+        checkingCollision = false;
+        endGame();
+        document.getElementById("status").textContent =
+            "Collision verification failed. Game stopped safely.";
+    }
+}
+
 async function endGame() {
+    if (!running) return;
+
     clearInterval(timer);
     running = false;
-    gameOver = true;
+    checkingCollision = false;
 
-    document.getElementById("message").textContent = "GAME OVER!";
+    document.getElementById("message").textContent =
+        "GAME OVER!";
+
     document.getElementById("messageText").textContent =
         "Your score: " + score;
 
-    document.getElementById("startButton").textContent = "PLAY AGAIN";
-    document.getElementById("overlay").style.display = "flex";
+    document.getElementById("startButton").textContent =
+        "PLAY AGAIN";
+
+    document.getElementById("overlay").style.display =
+        "flex";
 
     try {
         await fetch("/api/addscore", {
@@ -417,13 +471,16 @@ async function loadScores() {
         const response = await fetch("/api/scores");
         const data = await response.json();
 
-        if (!response.ok || data.error) throw new Error();
+        if (!response.ok || data.error) {
+            throw new Error("Leaderboard unavailable");
+        }
 
         const list = document.getElementById("leaderboard");
         list.innerHTML = "";
 
         if (data.scores.length === 0) {
-            list.innerHTML = "<li>No scores yet. Play a game!</li>";
+            list.innerHTML =
+                "<li>No scores yet. Play a game!</li>";
         } else {
             data.scores.slice(0, 10).forEach(value => {
                 const item = document.createElement("li");
